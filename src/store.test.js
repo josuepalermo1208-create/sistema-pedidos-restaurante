@@ -3,6 +3,7 @@ import {
   activeAccountRequests,
   dateKey,
   normalizeOrders,
+  normalizeProducts,
   normalizeSales,
   orderTotal,
   reconcileAccountRequests,
@@ -11,6 +12,15 @@ import {
 } from './store'
 
 describe('sales data from the API', () => {
+  it('normalizes product availability values from the API', () => {
+    expect(normalizeProducts([
+      { id: 'product-1', active: true },
+      { id: 'product-2', active: 'false' },
+      { id: 'product-3', active: 0 },
+      { id: 'product-4', active: '1' },
+    ]).map((product) => product.active)).toEqual([true, false, false, true])
+  })
+
   it('normalizes the backend date and Spanish field names', () => {
     const [sale] = normalizeSales([{
       id: 'sale-1',

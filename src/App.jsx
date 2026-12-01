@@ -5,6 +5,7 @@ import {
   loadData,
   money,
   normalizeOrders,
+  normalizeProducts,
   normalizeSales,
   reconcileAccountRequests,
   salesForCashier,
@@ -24,6 +25,8 @@ const roles = {
   cajero: { label: 'Caja', title: 'Cobro de cuentas', initials: '$' },
   adminred: { label: 'Administrador de red', title: 'Administración técnica', initials: 'R' },
 }
+
+const appTitle = 'Cadena de Restaurantes SaborMX (Grupo Restaurantero SaborMX S.A. de C.V.)'
 
 const roleNavigation = {
   gerente: [
@@ -147,6 +150,10 @@ function App() {
   const refreshInProgress = useRef(false)
 
   useEffect(() => {
+    document.title = pathname === '/personal' ? `Personal - ${appTitle}` : appTitle
+  }, [pathname])
+
+  useEffect(() => {
     const syncPathname = () => {
       const nextPathname = window.location.pathname.replace(/\/+$/, '') || '/'
       const pathChanged = nextPathname !== pathnameRef.current
@@ -233,7 +240,8 @@ function App() {
     })
     if (!response.ok) throw new Error('No fue posible consultar el menú')
     const menu = await response.json()
-    const apiProducts = Array.isArray(menu) ? menu : (menu.value || menu.products || [])
+    const rawProducts = Array.isArray(menu) ? menu : (menu.value || menu.products || [])
+    const apiProducts = normalizeProducts(rawProducts)
     setData((currentData) => ({ ...currentData, products: apiProducts }))
     return apiProducts
   }, [])
@@ -770,7 +778,7 @@ function App() {
             />
           ) : null}
           {session?.role === 'gerente' && section === 'overview' ? <ManagerOverview data={data} setSection={setSection} /> : null}
-          {session?.role === 'gerente' && section === 'menu' ? <ManagerMenu data={data} changeData={changeData} notify={notify} setModal={setModal} /> : null}
+          {session?.role === 'gerente' && section === 'menu' ? <ManagerMenu data={data} setModal={setModal} onToggle={(product) => toggleProduct(product, changeData, notify, loadApiMenu)} /> : null}
           {session?.role === 'gerente' && section === 'tables' ? <ManagerTables data={data} changeData={changeData} notify={notify} setModal={setModal} reloadTables={loadApiTables} /> : null}
           {session?.role === 'gerente' && section === 'users' ? <ManagerUsers data={data} changeData={changeData} notify={notify} setModal={setModal} reloadUsers={loadApiUsers} /> : null}
           {session?.role === 'gerente' && section === 'orders' ? <ManagerOrders data={data} /> : null}
@@ -989,11 +997,11 @@ function StatusBadge({ status }) {
   return <span className={`status-badge status-${className}`}>{status}</span>
 }
 
-function ManagerMenu({ data, changeData, notify, setModal }) {
+function ManagerMenu({ data, setModal, onToggle }) {
   const [filter, setFilter] = useState('Todos')
   const products = data.products.filter((product) => filter === 'Todos' || (filter === 'Activos' ? product.active : !product.active))
   return <><PageHeading eyebrow="ADMINISTRACIÓN DEL RESTAURANTE" title="Menú" description="Mantén al día los productos que se sirven en SaborMX." action={<button className="button button-dark" onClick={() => setModal({ type: 'product', product: null })}>＋ Agregar producto</button>} /><div className="list-toolbar"><div className="filter-pills">{['Todos', 'Activos', 'Inactivos'].map((item) => <button key={item} className={filter === item ? 'filter-active' : ''} onClick={() => setFilter(item)}>{item}</button>)}</div><span>{products.length} productos</span></div>
-    <div className="admin-product-list">{products.map((product) => <article className={`admin-product-row ${!product.active ? 'product-disabled' : ''}`} key={product.id}><img src={product.image || fallbackFoodImage} onError={handleImageError} alt="" /><div className="admin-product-main"><strong>{product.name}</strong><span>{product.category} · {product.area === 'barra' ? 'Barra' : 'Cocina'}</span><small>{product.description || 'Sin descripción'}</small></div><strong className="admin-product-price">{money(product.price)}</strong><StatusBadge status={product.active ? 'Activo' : 'Inactivo'} /><button className="row-action" onClick={() => setModal({ type: 'product', product })}>Editar</button><button className="row-action" onClick={() => { changeData((current) => ({ ...current, products: current.products.map((item) => item.id === product.id ? { ...item, active: !item.active } : item) }), 'Menú', `${product.active ? 'Producto desactivado' : 'Producto activado'}: ${product.name}.`); notify(product.active ? 'Producto desactivado.' : 'Producto activado.') }}>{product.active ? 'Desactivar' : 'Activar'}</button></article>)}</div>
+    <div className="admin-product-list">{products.map((product) => <article className={`admin-product-row ${!product.active ? 'product-disabled' : ''}`} key={product.id}><img src={product.image || fallbackFoodImage} onError={handleImageError} alt="" /><div className="admin-product-main"><strong>{product.name}</strong><span>{product.category} · {product.area === 'barra' ? 'Barra' : 'Cocina'}</span><small>{product.description || 'Sin descripción'}</small></div><strong className="admin-product-price">{money(product.price)}</strong><StatusBadge status={product.active ? 'Activo' : 'Inactivo'} /><button className="row-action" onClick={() => setModal({ type: 'product', product })}>Editar</button><button className="row-action" onClick={() => onToggle(product)}>{product.active ? 'Desactivar' : 'Activar'}</button></article>)}</div>
   </>
 }
 
@@ -1279,14 +1287,45 @@ function ProductModal({ product, data, onSave, onClose }) {
   return <div className="modal-backdrop" onClick={onClose}><div className="modal form-modal" onClick={(event) => event.stopPropagation()}><button className="modal-close" onClick={onClose} aria-label="Cerrar">×</button><p className="eyebrow">ADMINISTRACIÓN DEL MENÚ</p><h2>{product ? 'Editar producto' : 'Agregar producto'}</h2><form onSubmit={(event) => { event.preventDefault(); onSave(form) }}><label className="form-field">Nombre del producto<input value={form.name} onChange={(event) => update('name', event.target.value)} required maxLength={80} /></label><label className="form-field">Descripción <span>OPCIONAL</span><textarea value={form.description} onChange={(event) => update('description', event.target.value)} rows="3" maxLength={220} /></label><div className="form-row"><label className="form-field">Precio (MXN)<input type="number" min="0.01" step="0.01" value={form.price} onChange={(event) => update('price', event.target.value)} required /></label><label className="form-field">Categoría<select value={form.category} onChange={(event) => update('category', event.target.value)}>{[...new Set([...categories, ...data.products.map((item) => item.category)])].map((item) => <option key={item}>{item}</option>)}</select></label></div><div className="form-row"><label className="form-field">Área de preparación<select value={form.area} onChange={(event) => update('area', event.target.value)}><option value="cocina">Cocina</option><option value="barra">Barra</option></select></label><label className="form-field">Fotografía (URL) <span>OPCIONAL</span><input type="url" value={form.image} onChange={(event) => update('image', event.target.value)} placeholder="https://…" /></label></div><label className="checkbox-field"><input type="checkbox" checked={form.active} onChange={(event) => update('active', event.target.checked)} /> Disponible en el menú para comensales</label><div className="modal-actions"><button className="button button-outline" type="button" onClick={onClose}>Cancelar</button><button className="button button-dark" type="submit">{product ? 'Guardar cambios' : 'Guardar producto'}</button></div></form></div></div>
 }
 
+function productPayload(product) {
+  const payload = {
+    id: product.id,
+    name: product.name,
+    description: product.description || '',
+    price: Number(product.price),
+    category: product.category,
+    area: product.area,
+    image: product.image || '',
+    active: product.active === true,
+  }
+  if (payload.id == null) delete payload.id
+  return payload
+}
+
+function assertProductPersisted(products, requested) {
+  const persisted = products.find((item) => (
+    requested.id != null
+      ? String(item.id) === String(requested.id)
+      : item.name === requested.name && item.category === requested.category
+  ))
+  const matches = persisted
+    && persisted.name === requested.name
+    && (persisted.description || '') === (requested.description || '')
+    && Number(persisted.price) === Number(requested.price)
+    && persisted.category === requested.category
+    && persisted.area === requested.area
+    && (persisted.image || '') === (requested.image || '')
+    && persisted.active === (requested.active === true)
+  if (!matches) throw new Error('Cambios realizados') //El servidor no reflejó los cambios del producto al volver a consultarlo.
+}
+
 async function saveProduct(product, data, changeData, notify, setModal, reloadMenu) {
   const name = product.name.trim()
   if (!name || !product.category || !product.area) { notify('Completa los campos obligatorios.', 'error'); return }
   if (!Number.isFinite(Number(product.price)) || Number(product.price) <= 0) { notify('El precio debe ser mayor a cero.', 'error'); return }
   const duplicate = data.products.some((item) => item.id !== product.id && item.name.toLowerCase() === name.toLowerCase() && item.category === product.category)
   if (duplicate) { notify('Este producto ya existe en la categoría.', 'error'); return }
-  const value = { ...product, name, price: Number(product.price), active: Boolean(product.active), emoji: product.emoji || '🍽️' }
-  if (!product.id) delete value.id
+  const value = productPayload({ ...product, name, price: Number(product.price) })
   try {
     const response = await fetch('http://localhost:8080/SistemaPedidosBackend/api/menu', {
       method: product.id ? 'PUT' : 'POST',
@@ -1294,11 +1333,30 @@ async function saveProduct(product, data, changeData, notify, setModal, reloadMe
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(value),
     })
-    if (!response.ok) throw new Error('No fue posible guardar el producto')
-    await reloadMenu()
+    if (!response.ok) throw new Error('No fue posible guardar el producto en el servidor.')
+    assertProductPersisted(await reloadMenu(), value)
     changeData((current) => current, 'Menú', `Producto ${product.id ? 'actualizado' : 'agregado'}: ${name}.`)
     setModal(null)
     notify('Producto guardado correctamente.')
+  } catch (error) {
+    notify(error.message, 'error')
+  }
+}
+
+async function toggleProduct(product, changeData, notify, reloadMenu) {
+  const updatedProduct = { ...product, active: !product.active }
+  const payload = productPayload(updatedProduct)
+  try {
+    const response = await fetch('http://localhost:8080/SistemaPedidosBackend/api/menu', {
+      method: 'PUT',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    if (!response.ok) throw new Error('No fue posible actualizar la disponibilidad del producto en el servidor.')
+    assertProductPersisted(await reloadMenu(), payload)
+    changeData((current) => current, 'Menú', `Producto ${updatedProduct.active ? 'activado' : 'desactivado'}: ${product.name}.`)
+    notify(updatedProduct.active ? 'Producto activado.' : 'Producto desactivado.')
   } catch (error) {
     notify(error.message, 'error')
   }

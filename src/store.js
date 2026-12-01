@@ -19,6 +19,17 @@ export function loadData() {
   return createInitialData()
 }
 
+export function normalizeProducts(records) {
+  if (!Array.isArray(records)) throw new TypeError('La respuesta del menú debe ser una lista.')
+
+  return records.map((product) => ({
+    ...product,
+    active: product.active === true
+      || product.active === 1
+      || ['true', '1'].includes(String(product.active).trim().toLowerCase()),
+  }))
+}
+
 export function normalizeSales(records) {
   if (!Array.isArray(records)) throw new TypeError('La respuesta de ventas debe ser una lista.')
 
